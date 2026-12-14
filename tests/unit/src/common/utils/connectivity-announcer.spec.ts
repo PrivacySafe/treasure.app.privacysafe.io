@@ -16,6 +16,8 @@ import {
   type ConnectivityAnnouncer,
   RECONNECT_GRACE_MS,
   makeConnectivityAnnouncer,
+  makeShownStatus,
+  type ShownStatus,
 } from '@/common/utils/connectivity-announcer';
 
 let told: string[];
@@ -93,6 +95,82 @@ describe('connectivity announcer', () => {
     vi.advanceTimersByTime(RECONNECT_GRACE_MS);
 
     expect(told).toEqual([]);
+  });
+
+});
+
+describe('shown status', () => {
+  let shown: string[];
+  let shownStatus: ShownStatus;
+
+  beforeEach(() => {
+    shown = [];
+    shownStatus = makeShownStatus(status => shown.push(status));
+  });
+
+  afterEach(() => {
+    shownStatus.stop();
+  });
+
+  it('shows the guess, and the first real reading at once', () => {
+    shownStatus.onStatus('offline', false);
+    shownStatus.onStatus('server-unreachable', true);
+
+    expect(shown).toEqual(['offline', 'server-unreachable']);
+  });
+
+  // The WiFi turned back on: the storage socket is back, and the answer of the
+  // mail server, asked at once, takes a few seconds.
+  it('goes from offline straight to online when the server answers in time', () => {
+    shownStatus.onStatus('online', true);
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('server-unreachable', true);
+    vi.advanceTimersByTime(3000);
+    shownStatus.onStatus('server-unreachable', true);
+    vi.advanceTimersByTime(3000);
+    shownStatus.onStatus('online', true);
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+
+    expect(shown).toEqual(['online', 'offline', 'online']);
+  });
+
+  it('shows the server unavailable once it lasts', () => {
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('server-unreachable', true);
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS - 1);
+    expect(shown).toEqual(['offline']);
+    vi.advanceTimersByTime(1);
+
+    expect(shown).toEqual(['offline', 'server-unreachable']);
+  });
+
+  it('keeps offline when the network goes away again meanwhile', () => {
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('server-unreachable', true);
+    shownStatus.onStatus('offline', true);
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+
+    expect(shown).toEqual(['offline']);
+  });
+
+  it('shows the server unavailable at once when it was online', () => {
+    shownStatus.onStatus('online', true);
+    shownStatus.onStatus('server-unreachable', true);
+    shownStatus.onStatus('offline', true);
+
+    expect(shown).toEqual(['online', 'server-unreachable', 'offline']);
+  });
+
+  it('drops a held status when stopped', () => {
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('offline', true);
+    shownStatus.onStatus('server-unreachable', true);
+    shownStatus.stop();
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+
+    expect(shown).toEqual(['offline']);
   });
 
 });

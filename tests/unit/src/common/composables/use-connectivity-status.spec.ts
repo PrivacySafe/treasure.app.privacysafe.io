@@ -116,6 +116,36 @@ describe('useConnectivityStatus', () => {
     expect(connectivityStatus.value).toBe('online');
   });
 
+  // The WiFi turned back on: the other socket is back first, and the answer of
+  // the server takes a few seconds.
+  it('goes from offline straight to online when the network is back', () => {
+    const { connectivityStatus } = composable.useConnectivityStatus();
+    w3n.emitConnectivity(wsEvent('storage', 'ping'));
+    w3n.emitConnectivity(wsEvent('inbox', 'ping'));
+    w3n.emitConnectivity(wsEvent('storage', 'disconnected'));
+    w3n.emitConnectivity(wsEvent('inbox', 'disconnected'));
+    expect(connectivityStatus.value).toBe('offline');
+
+    w3n.emitConnectivity(wsEvent('inbox', 'ping'));
+    vi.advanceTimersByTime(3000);
+    expect(connectivityStatus.value).toBe('offline');
+
+    w3n.emitConnectivity(wsEvent('storage', 'ping'));
+    expect(connectivityStatus.value).toBe('online');
+  });
+
+  it('shows the server unavailable once it lasts after the network is back', () => {
+    const { connectivityStatus } = composable.useConnectivityStatus();
+    w3n.emitConnectivity(wsEvent('storage', 'ping'));
+    w3n.emitConnectivity(wsEvent('storage', 'disconnected'));
+    w3n.emitConnectivity(wsEvent('inbox', 'ping'));
+    vi.advanceTimersByTime(19999);
+    expect(connectivityStatus.value).toBe('offline');
+    w3n.emitConnectivity(wsEvent('inbox', 'ping'));
+    vi.advanceTimersByTime(1);
+    expect(connectivityStatus.value).toBe('server-unreachable');
+  });
+
   it('takes a socket gone silent for the server being out of reach', () => {
     const { connectivityStatus } = composable.useConnectivityStatus();
 
